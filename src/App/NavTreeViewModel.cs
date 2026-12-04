@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Reactive;
 using System.Reactive.Linq;
+using Avalonia.Threading;
 using ReactiveUI;
 using ServiceBusExplorer.ViewModels;
 
@@ -10,8 +11,20 @@ namespace ServiceBusExplorer.App;
 // Node types for the navigation tree
 public abstract record NavTreeNode(string Label);
 public record FolderNode(string Label, ObservableCollection<NavTreeNode> Children) : NavTreeNode(Label);
-public record QueueNode(QueueInfo Info) : NavTreeNode(Info.Name);
-public record TopicNode(TopicInfo Info) : NavTreeNode(Info.Name);
+public record QueueNode(QueueInfo Info) : NavTreeNode(Info.Name)
+{
+    /// <summary>Active and dead-letter counts, shown muted beside the name.</summary>
+    public string Counts => $"({Info.ActiveMessageCount}, {Info.DeadLetterCount})";
+}
+public record TopicNode(TopicInfo Info, ObservableCollection<NavTreeNode> Children) : NavTreeNode(Info.Name);
+public record SubscriptionNode(string TopicName, SubscriptionInfo Info, ObservableCollection<NavTreeNode> Children)
+    : NavTreeNode(Info.Name)
+{
+    /// <summary>Active and dead-letter counts, shown muted beside the name.</summary>
+    public string Counts => $"({Info.ActiveMessageCount}, {Info.DeadLetterCount})";
+}
+
+public record RuleNode(string TopicName, string SubscriptionName, SubscriptionRule Rule) : NavTreeNode(Rule.Name);
 public record EventHubNode(EventHubInfo Info) : NavTreeNode(Info.Name);
 public record RelayNode(RelayInfo Info) : NavTreeNode(Info.Name);
 public record NotificationHubNode(NotificationHubInfo Info) : NavTreeNode(Info.Name);
@@ -24,6 +37,10 @@ public class NavTreeViewModel : ReactiveObject
     private readonly RelayListViewModel _relays;
     private readonly NotificationHubListViewModel _notifHubs;
     private readonly DashboardViewModel _dashboard;
+    private readonly ISubscriptionService? _subscriptions;
+    private readonly Func<string, string, SubscriptionDetailViewModel>? _subscriptionDetailFactory;
+    private readonly Dictionary<string, ObservableCollection<NavTreeNode>> _topicChildren =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private NavTreeNode? _selectedNode;
     private ReactiveObject? _currentContent;
@@ -78,6 +95,9 @@ public class NavTreeViewModel : ReactiveObject
 
     // Context menu commands — topic
     public ReactiveCommand<string, Unit> RefreshTopicCommand { get; private set; } = null!;
+
+    // Context menu commands — subscription
+    public ReactiveCommand<SubscriptionNode, Unit> RefreshSubscriptionCommand { get; private set; } = null!;
     public ReactiveCommand<string, Unit> DeleteTopicCommand { get; private set; } = null!;
     public ReactiveCommand<TopicNode, Unit> ChangeTopicStatusCommand { get; private set; } = null!;
 
@@ -85,8 +105,16 @@ public class NavTreeViewModel : ReactiveObject
     public ReactiveCommand<string, Unit> DeleteRelayCommand { get; private set; } = null!;
     public ReactiveCommand<string, Unit> DeleteNotifHubCommand { get; private set; } = null!;
 
-    public NavTreeViewModel(MainViewModel mainVm)
+    /// <param name="mainVm">Connection-scoped surfaces.</param>
+    /// <param name="subscriptions">Loads subscriptions and rules under each topic node; omit to keep topics flat.</param>
+    /// <param name="subscriptionDetailFactory">Builds the detail pane for a selected subscription or rule.</param>
+    public NavTreeViewModel(
+        MainViewModel mainVm,
+        ISubscriptionService? subscriptions = null,
+        Func<string, string, SubscriptionDetailViewModel>? subscriptionDetailFactory = null)
     {
+        _subscriptions = subscriptions;
+        _subscriptionDetailFactory = subscriptionDetailFactory;
         _dashboard = mainVm.Dashboard;
         _queues = mainVm.Queues;
         _topics = mainVm.Topics;
@@ -110,7 +138,11 @@ public class NavTreeViewModel : ReactiveObject
 
         // Observe collection changes and rebuild folder children
         ((INotifyCollectionChanged)_queues.Queues).CollectionChanged += (_, _) => RebuildQueueNodes();
-        ((INotifyCollectionChanged)_topics.Topics).CollectionChanged += (_, _) => RebuildTopicNodes();
+        ((INotifyCollectionChanged)_topics.Topics).CollectionChanged += (_, _) =>
+        {
+            RebuildTopicNodes();
+            ReloadAllSubscriptions();
+        };
         ((INotifyCollectionChanged)_eventHubs.EventHubs).CollectionChanged += (_, _) => RebuildEventHubNodes();
         ((INotifyCollectionChanged)_relays.Relays).CollectionChanged += (_, _) => RebuildRelayNodes();
         ((INotifyCollectionChanged)_notifHubs.NotificationHubs).CollectionChanged += (_, _) => RebuildNotifHubNodes();
@@ -179,7 +211,11 @@ public class NavTreeViewModel : ReactiveObject
             _topics.SelectedTopic = _topics.Topics.FirstOrDefault(t => t.Name == name);
             if (_topics.SelectedDetail != null)
                 await _topics.SelectedDetail.RefreshInfoCommand.Execute();
+            await LoadSubscriptionsAsync(name);
         });
+
+        RefreshSubscriptionCommand = ReactiveCommand.CreateFromTask<SubscriptionNode>(async node =>
+            await LoadSubscriptionsAsync(node.TopicName));
 
         DeleteTopicCommand = ReactiveCommand.CreateFromTask<string>(async name =>
             await _topics.DeleteCommand.Execute(name));
@@ -204,7 +240,83 @@ public class NavTreeViewModel : ReactiveObject
     private void RebuildTopicNodes()
     {
         RebuildFolderChildren(_topicsFolder,
-            _topics.Topics.Where(MatchesFilter).Select(t => (NavTreeNode)new TopicNode(t)));
+            _topics.Topics.Where(MatchesFilter).Select(t => (NavTreeNode)new TopicNode(t, GetTopicChildren(t.Name))));
+    }
+
+    private ObservableCollection<NavTreeNode> GetTopicChildren(string topicName)
+    {
+        if (!_topicChildren.TryGetValue(topicName, out var children))
+        {
+            children = new ObservableCollection<NavTreeNode>();
+            _topicChildren[topicName] = children;
+        }
+
+        return children;
+    }
+
+    private void ReloadAllSubscriptions()
+    {
+        if (_subscriptions is null)
+            return;
+
+        var names = _topics.Topics.Select(t => t.Name).ToList();
+        foreach (var stale in _topicChildren.Keys.Except(names, StringComparer.OrdinalIgnoreCase).ToList())
+            _topicChildren.Remove(stale);
+
+        foreach (var name in names)
+            _ = LoadSubscriptionsAsync(name);
+    }
+
+    /// <summary>
+    /// Loads subscriptions and their rules for one topic and replaces that topic's children.
+    /// Failures leave a single error node so the tree never silently shows nothing.
+    /// </summary>
+    internal async Task LoadSubscriptionsAsync(string topicName)
+    {
+        if (_subscriptions is null)
+            return;
+
+        var children = GetTopicChildren(topicName);
+        List<NavTreeNode> loaded;
+        try
+        {
+            var subscriptions = await _subscriptions.ListAsync(topicName).ConfigureAwait(false);
+            loaded = new List<NavTreeNode>(subscriptions.Count);
+            foreach (var subscription in subscriptions.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                var rules = new ObservableCollection<NavTreeNode>();
+                try
+                {
+                    var ruleList = await _subscriptions
+                        .ListRulesAsync(topicName, subscription.Name)
+                        .ConfigureAwait(false);
+                    foreach (var rule in ruleList)
+                        rules.Add(new RuleNode(topicName, subscription.Name, rule));
+                }
+                catch (Exception)
+                {
+                    // Rules are secondary; keep the subscription visible.
+                }
+
+                loaded.Add(new SubscriptionNode(topicName, subscription, rules));
+            }
+        }
+        catch (Exception ex)
+        {
+            loaded = [new FolderNode($"⚠ {ex.Message}", new ObservableCollection<NavTreeNode>())];
+        }
+
+        void Apply()
+        {
+            children.Clear();
+            foreach (var node in loaded)
+                children.Add(node);
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            await Dispatcher.UIThread.InvokeAsync(Apply);
     }
 
     private void RebuildEventHubNodes()
@@ -265,6 +377,8 @@ public class NavTreeViewModel : ReactiveObject
             FolderNode f when f == _notifHubsFolder => _notifHubs,
             QueueNode q => SelectQueue(q.Info),
             TopicNode t => SelectTopic(t.Info),
+            SubscriptionNode s => SelectSubscription(s.TopicName, s.Info.Name),
+            RuleNode r => SelectSubscription(r.TopicName, r.SubscriptionName),
             EventHubNode => _eventHubs.Detail,
             NotificationHubNode n => SelectNotifHub(n.Info),
             _ => _dashboard
@@ -281,6 +395,18 @@ public class NavTreeViewModel : ReactiveObject
     {
         _topics.SelectedTopic = info;
         return _topics.SelectedDetail ?? (ReactiveObject)_topics;
+    }
+
+    private ReactiveObject SelectSubscription(string topicName, string subscriptionName)
+    {
+        if (_subscriptionDetailFactory is null)
+            return SelectTopic(_topics.Topics.First(t => t.Name == topicName));
+
+        var detail = _subscriptionDetailFactory(topicName, subscriptionName);
+        detail.NavigateBackRequested.Subscribe(_ =>
+            SelectedNode = _topicsFolder.Children.OfType<TopicNode>()
+                .FirstOrDefault(t => t.Info.Name == topicName) ?? (NavTreeNode)_topicsFolder);
+        return detail;
     }
 
     private ReactiveObject SelectNotifHub(NotificationHubInfo info)

@@ -76,9 +76,12 @@
 
               <!-- Queue node -->
               <DataTemplate DataType="{x:Type local:QueueNode}">
-                <TextBlock Text="{Binding Label}" Padding="2,3"
-                           Tag="{Binding $parent[TreeView].Tag}">
-                  <TextBlock.ContextMenu>
+                <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
+                            Tag="{Binding $parent[TreeView].Tag}">
+                  <TextBlock Text="✉" Padding="0,3" Opacity="0.7" />
+                  <TextBlock Text="{Binding Label}" Padding="0,3" />
+                  <TextBlock Text="{Binding Counts}" Padding="0,3" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                  <StackPanel.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="Refresh"
                                 Command="{Binding $parent[ContextMenu].PlacementTarget.Tag.RefreshQueueCommand}"
@@ -99,17 +102,18 @@
                                 Command="{Binding $parent[ContextMenu].PlacementTarget.Tag.DeleteQueueCommand}"
                                 CommandParameter="{Binding Info.Name}" />
                     </ContextMenu>
-                  </TextBlock.ContextMenu>
-                </TextBlock>
+                  </StackPanel.ContextMenu>
+                </StackPanel>
               </DataTemplate>
 
-              <!-- Topic node -->
-              <DataTemplate DataType="{x:Type local:TopicNode}">
+              <!-- Topic node: expands to subscriptions -->
+              <TreeDataTemplate DataType="{x:Type local:TopicNode}"
+                                ItemsSource="{Binding Children}">
                 <TextBlock Text="{Binding Label}" Padding="2,3"
                            Tag="{Binding $parent[TreeView].Tag}">
                   <TextBlock.ContextMenu>
                     <ContextMenu>
-                      <MenuItem Header="Refresh"
+                      <MenuItem Header="Refresh (with subscriptions)"
                                 Command="{Binding $parent[ContextMenu].PlacementTarget.Tag.RefreshTopicCommand}"
                                 CommandParameter="{Binding Info.Name}" />
                       <Separator />
@@ -119,6 +123,35 @@
                     </ContextMenu>
                   </TextBlock.ContextMenu>
                 </TextBlock>
+              </TreeDataTemplate>
+
+              <!-- Subscription node: name (active, dead-letter), expands to rules -->
+              <TreeDataTemplate DataType="{x:Type local:SubscriptionNode}"
+                                ItemsSource="{Binding Children}">
+                <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
+                            Tag="{Binding $parent[TreeView].Tag}">
+                  <TextBlock Text="📨" Padding="0,3" Opacity="0.8" />
+                  <TextBlock Text="{Binding Label}" Padding="0,3" />
+                  <TextBlock Text="{Binding Counts}" Padding="0,3" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                  <StackPanel.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Refresh"
+                                Command="{Binding $parent[ContextMenu].PlacementTarget.Tag.RefreshSubscriptionCommand}"
+                                CommandParameter="{Binding}" />
+                    </ContextMenu>
+                  </StackPanel.ContextMenu>
+                </StackPanel>
+              </TreeDataTemplate>
+
+              <!-- Rule node -->
+              <DataTemplate DataType="{x:Type local:RuleNode}">
+                <StackPanel Orientation="Horizontal" Spacing="6"
+                            ToolTip.Tip="{Binding Rule.FilterDisplay}">
+                  <TextBlock Text="⚙" Padding="0,3" Opacity="0.6" />
+                  <TextBlock Text="{Binding Label}" Padding="0,3" />
+                  <TextBlock Text="{Binding Rule.FilterDisplay}" Padding="0,3" FontSize="11"
+                             MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
               </DataTemplate>
 
               <!-- Event Hub node -->

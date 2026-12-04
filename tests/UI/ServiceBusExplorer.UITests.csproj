@@ -5,6 +5,8 @@
     <IsTestProject>true</IsTestProject>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- SBE_INTEGRATION=1 in the environment enables the emulator-backed UI tests. -->
+    <DefineConstants Condition="'$(SBE_INTEGRATION)' == '1'">$(DefineConstants);SBE_INTEGRATION</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Headless.XUnit" Version="11.*" />
