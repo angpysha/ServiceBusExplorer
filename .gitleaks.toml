@@ -1,0 +1,19 @@
+# Secret scanning config. Used by the pre-commit/pre-push hooks (.beads/hooks),
+# the Claude Code guard (scripts/hooks/claude-secret-guard.sh) and CI (secret-scan.yml).
+title = "ServiceBusExplorer"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Azure Service Bus emulator well-known development key (public, documented by Microsoft)"
+regexTarget = "line"
+regexes = ['''SharedAccessKey=SAS_KEY_VALUE''']
+
+[[allowlists]]
+description = "Documented placeholders"
+regexTarget = "line"
+regexes = [
+  '''SharedAccessKey=X{4,}''',
+  '''MSSQL_SA_PASSWORD=Your_strong_Passw0rd!''',
+]
