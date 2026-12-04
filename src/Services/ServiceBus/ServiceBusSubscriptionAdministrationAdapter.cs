@@ -401,11 +401,15 @@ public sealed class ServiceBusSubscriptionAdministrationAdapter : ISubscriptionA
             RequiresSession: p.RequiresSession,
             ServiceVersion: version ?? string.Empty);
 
-    private static string? ExtractVersion<T>(Response<T> response)
-    {
-        var etag = response.GetRawResponse().Headers.ETag;
-        return etag?.ToString();
-    }
+    /// <summary>
+    /// Reads the raw ETag header. <see cref="Azure.Core.ResponseHeaders.ETag"/> throws on unquoted
+    /// values, which the Service Bus emulator returns, so the header is read verbatim instead.
+    /// </summary>
+    internal static string? ExtractVersion<T>(Response<T> response) =>
+        response.GetRawResponse().Headers.TryGetValue("ETag", out var etag) &&
+        !string.IsNullOrWhiteSpace(etag)
+            ? etag
+            : null;
 
     private static bool VersionsMatch(string expected, string? current) =>
         string.Equals(expected ?? string.Empty, current ?? string.Empty, StringComparison.Ordinal);
