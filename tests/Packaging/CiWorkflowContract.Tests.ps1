@@ -58,8 +58,8 @@ Invoke-Case 'Linux job uses publish-preview.ps1 linux-x64 on ubuntu' {
     Assert-True ($yml -match 'linux-x64\.tar\.gz') 'tar.gz upload'
 }
 
-Invoke-Case 'macOS job is macos-14 osx-arm64 only (no macos-13 / osx-x64)' {
-    Assert-True ($yml -match 'macos-14') 'macos-14'
+Invoke-Case 'macOS job is macos-15 osx-arm64 only (no macos-13 / osx-x64)' {
+    Assert-True ($yml -match 'runs-on: macos-15') 'macos-15'
     Assert-True ($yml -match 'RID: osx-arm64') 'osx-arm64'
     Assert-False ($yml -match 'macos-13') 'must not use macos-13'
     Assert-False ($yml -match 'osx-x64') 'must not target osx-x64'

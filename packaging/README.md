@@ -47,7 +47,7 @@ Workflow: [`.github/workflows/preview-packages.yml`](../.github/workflows/previe
 |-----|--------|--------|
 | `windows-msi` | `windows-2022` | `scripts/package-windows-msi.ps1` |
 | `linux-archive` | `ubuntu-22.04` | `scripts/publish-preview.ps1 -Rids linux-x64` |
-| `macos-dmg` | `macos-14` | `scripts/ci/import-apple-signing.sh` → `package-macos-internal.sh` (`NOTARIZE=1`, `RID=osx-arm64`) + fastlane |
+| `macos-dmg` | `macos-15` | `scripts/ci/import-apple-signing.sh` → `package-macos-internal.sh` (`NOTARIZE=1`, `RID=osx-arm64`) + fastlane |
 | `draft-release` | `ubuntu-latest` | optional; needs Windows + Linux success; macOS success or skipped |
 
 ### GitHub Actions secrets (names only — never commit values)
