@@ -77,15 +77,20 @@ public class SendMessageViewTemplateTests
     }
 
     [Fact]
-    public void SendView_TruthfullyListsDeferredMessageProperties()
+    public void SendView_ExposesFormerlyDeferredMessagePropertiesWithoutStaleDeferralNotice()
     {
+        // T016 (rich MessageDraft composer) replaced the "Not exposed in this internal composer"
+        // notice with real Subject, reply, partition key, and TTL inputs.
         var xaml = File.ReadAllText(
             GetRepositoryFile("src", "App", "Views", "Queues", "SendMessageView.axaml"));
 
-        Assert.Contains("Subject/label", xaml);
-        Assert.Contains("partition key", xaml);
-        Assert.Contains("reply fields", xaml);
-        Assert.Contains("message TTL", xaml);
+        Assert.DoesNotContain("Not exposed in this internal composer", xaml);
+        Assert.Contains("Text=\"{Binding Subject}\"", xaml);
+        Assert.Contains("Text=\"{Binding PartitionKey}\"", xaml);
+        Assert.Contains("Text=\"{Binding ReplyTo}\"", xaml);
+        Assert.Contains("Text=\"{Binding ReplyToSessionId}\"", xaml);
+        Assert.Contains("IsChecked=\"{Binding UseTimeToLive}\"", xaml);
+        Assert.Contains("Value=\"{Binding TimeToLive}\"", xaml);
     }
 
     private static string GetRepositoryFile(params string[] segments)

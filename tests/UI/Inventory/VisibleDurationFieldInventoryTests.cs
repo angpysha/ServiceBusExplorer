@@ -5,7 +5,9 @@ namespace ServiceBusExplorer.UITests.Inventory;
 
 public class VisibleDurationFieldInventoryTests
 {
-    public static TheoryData<string, string, string> VisibleFields => new()
+    // A null constraint marks a field that is intentionally unconstrained (FR-033: message TTL
+    // keeps full DurationValue precision with no product day cap).
+    public static TheoryData<string, string, string?> VisibleFields => new()
     {
         { "Queues/QueueDetailView.axaml", "LockDuration", "LockDuration" },
         { "Queues/QueueDetailView.axaml", "DefaultMessageTimeToLive", "DefaultMessageTimeToLive" },
@@ -15,7 +17,8 @@ public class VisibleDurationFieldInventoryTests
         { "Subscriptions/SubscriptionDetailView.axaml", "LockDuration", "LockDuration" },
         { "Subscriptions/SubscriptionDetailView.axaml", "DefaultMessageTimeToLive", "DefaultMessageTimeToLive" },
         { "Subscriptions/SubscriptionDetailView.axaml", "AutoDeleteOnIdle", "AutoDeleteOnIdle" },
-        { "Queues/SendMessageView.axaml", "ScheduleDelay", "ScheduledEnqueueDelay" }
+        { "Queues/SendMessageView.axaml", "ScheduleDelay", "ScheduledEnqueueDelay" },
+        { "Queues/SendMessageView.axaml", "TimeToLive", null }
     };
 
     public static TheoryData<string, string, int, string, string, string, string, string> NumericFields => new()
@@ -33,7 +36,7 @@ public class VisibleDurationFieldInventoryTests
     public void VisibleDurationField_UsesDurationEditorAndNamedConstraint(
         string relativePath,
         string binding,
-        string constraint)
+        string? constraint)
     {
         var document = XDocument.Load(GetViewFile(relativePath));
         var editor = document
@@ -44,7 +47,7 @@ public class VisibleDurationFieldInventoryTests
                     && element.Attribute("Value")?.Value == $"{{Binding {binding}}}");
 
         Assert.Equal(
-            $"{{x:Static domain:DurationConstraint.{constraint}}}",
+            constraint is null ? null : $"{{x:Static domain:DurationConstraint.{constraint}}}",
             editor.Attribute("Constraint")?.Value);
     }
 
