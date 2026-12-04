@@ -78,7 +78,7 @@ jobs:
   # --- US2: macOS notarized DMG (Apple Silicon only) ---
   macos-dmg:
     name: macOS DMG (osx-arm64)
-    runs-on: macos-14
+    runs-on: macos-15
     # Prefer Environment with required reviewers in repo settings (operational hardening).
     environment: macos-notarize
     # Tags always notarize. workflow_dispatch respects the notarize input (default true).
