@@ -18,6 +18,21 @@ public sealed class IntegrationFactAttribute : FactAttribute
 }
 
 /// <summary>
+/// Theory variant of <see cref="IntegrationFactAttribute"/>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class IntegrationTheoryAttribute : TheoryAttribute
+{
+    public IntegrationTheoryAttribute()
+    {
+        if (!IntegrationTestGate.IsEnabled)
+        {
+            Skip = $"{IntegrationTestGate.EnabledEnvironmentVariable}=1 required. Run scripts/run-integration-tests.ps1.";
+        }
+    }
+}
+
+/// <summary>
 /// Opt-in gate for Docker Compose emulator tests.
 /// </summary>
 internal static class IntegrationTestGate

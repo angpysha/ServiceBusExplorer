@@ -22,3 +22,8 @@ if command -v bd >/dev/null 2>&1; then
   if [ $_bd_exit -ne 0 ]; then exit $_bd_exit; fi
 fi
 # --- END BEADS INTEGRATION v0.63.3 ---
+
+# --- BEGIN SECRET SCAN ---
+# Outside the beads markers so beads upgrades keep it. See .gitleaks.toml.
+sh "$(git rev-parse --show-toplevel)/scripts/hooks/gitleaks-staged.sh" "$@" || exit 1
+# --- END SECRET SCAN ---

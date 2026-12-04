@@ -7,6 +7,12 @@ namespace ServiceBusExplorer.ViewModels;
 
 public class ConnectViewModel : ReactiveObject
 {
+    /// <summary>
+    /// Well-known Service Bus emulator connection string (public development key, not a secret).
+    /// </summary>
+    public const string DefaultEmulatorConnectionString =
+        "Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;";
+
     private readonly ICredentialVault? _credentialVault;
     private readonly IConnectionProfileStore? _profileStore;
 
@@ -52,6 +58,7 @@ public class ConnectViewModel : ReactiveObject
                     requiresManualSas));
 
         ConnectCommand = ReactiveCommand.Create(BuildConnectionRequest, canConnect);
+        UseEmulatorCommand = ReactiveCommand.Create(UseLocalEmulator);
 
         this.WhenAnyValue(x => x.AuthMode)
             .Subscribe(mode =>
@@ -190,6 +197,26 @@ public class ConnectViewModel : ReactiveObject
 
     public ReactiveCommand<Unit, ConnectionRequest> ConnectCommand { get; }
 
+    /// <summary>Fills the form with the local Service Bus emulator defaults.</summary>
+    public ReactiveCommand<Unit, Unit> UseEmulatorCommand { get; }
+
+    /// <summary>
+    /// Switches the form to the local emulator (localhost, well-known development key, namespace scope).
+    /// </summary>
+    public void UseLocalEmulator()
+    {
+        SelectedProfile = null;
+        ActiveCredentialReference = null;
+        RequiresManualSas = false;
+        AuthMode = ServiceBusAuthMode.Sas;
+        TenantId = null;
+        EntityPath = null;
+        SaveSasToVault = false;
+        ErrorMessage = null;
+        ConnectionString = DefaultEmulatorConnectionString;
+        StatusMessage = "Local emulator: queues and topics on localhost:5672, administration on localhost:5300.";
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         if (_credentialVault is null)
@@ -221,6 +248,29 @@ public class ConnectViewModel : ReactiveObject
         ErrorMessage = null;
         SelectedProfile = profile;
         ActiveCredentialReference = profile.CredentialReference;
+
+        if (profile.AuthMode != ServiceBusAuthMode.Sas || profile.CredentialReference is not null)
+            return;
+
+        if (TryGetEmulatorHost(profile.NamespaceEndpoint, out var emulatorHost))
+        {
+            // The emulator key is public, so a saved emulator profile reconnects in one click.
+            ConnectionString = DefaultEmulatorConnectionString.Replace(
+                "sb://localhost", $"sb://{emulatorHost}", StringComparison.Ordinal);
+            StatusMessage = "Emulator profile: using the default emulator connection string.";
+        }
+        else
+        {
+            StatusMessage = "Paste the SAS connection string to reconnect. It was not saved in the vault.";
+        }
+    }
+
+    private static bool TryGetEmulatorHost(string endpoint, out string host)
+    {
+        host = Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ? uri.Host : endpoint.Trim();
+        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+               host.Equals("127.0.0.1", StringComparison.Ordinal) ||
+               host.Equals("host.docker.internal", StringComparison.OrdinalIgnoreCase);
     }
 
     public void SetVaultRetrieveFailure(CredentialReference reference, string message)
@@ -379,12 +429,15 @@ public class ConnectViewModel : ReactiveObject
                 credentialReference = ActiveCredentialReference ?? SelectedProfile?.CredentialReference;
         }
 
+        var entityPath = string.IsNullOrWhiteSpace(EntityPath) ? null : EntityPath.Trim();
+
         return new ConnectionRequest
         {
             NamespaceEndpoint = namespaceEndpoint,
             AuthMode = AuthMode,
-            Scope = ConnectionScope.Namespace,
-            EntityPath = EntityPath,
+            // A filled entity path means an entity-scoped connection; namespace scope rejects one.
+            Scope = entityPath is null ? ConnectionScope.Namespace : ConnectionScope.Entity,
+            EntityPath = entityPath,
             TenantId = TenantId,
             EntraInteraction = AuthMode == ServiceBusAuthMode.AzureActiveDirectory
                 ? EntraInteractionMode.Default
